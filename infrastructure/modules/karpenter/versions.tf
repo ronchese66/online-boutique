@@ -1,0 +1,3 @@
+locals {
+  chart_version = "1.14.4"
+}
