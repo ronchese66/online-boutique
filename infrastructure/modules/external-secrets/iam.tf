@@ -16,7 +16,10 @@ resource "aws_iam_policy" "external_secrets_permissions" {
           "secretsmanager:ListSecretVersionIds"
         ]
 
-        Resource = "arn:aws:secretsmanager:us-east-1:${data.aws_caller_identity.secrets_account.account_id}:secret:online-boutique/${var.environment}/redis-??????"
+        Resource = [
+          "arn:aws:secretsmanager:us-east-1:${data.aws_caller_identity.secrets_account.account_id}:secret:online-boutique/${var.environment}/redis-??????",
+          "arn:aws:secretsmanager:us-east-1:${data.aws_caller_identity.secrets_account.account_id}:secret:online-boutique/${var.environment}/argocd-??????"
+        ]
       }
     ]
   })
