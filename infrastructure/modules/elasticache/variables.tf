@@ -17,3 +17,11 @@ variable "node_type" {
 variable "node_count" {
   type = number
 }
+
+variable "snapshot_retention_days" {
+  type = number
+}
+
+variable "log_retention_days" {
+  type = number
+}

@@ -4,10 +4,7 @@ resource "aws_elasticache_user" "cartservice_user" {
   engine        = local.engine
   access_string = "on ~* +@all -@dangerous"
 
-  passwords_wo = [
-    jsondecode(ephemeral.aws_secretsmanager_secret_version.redis_credentials_reader.secret_string).password
-  ]
-
+  passwords_wo         = jsondecode(ephemeral.aws_secretsmanager_secret_version.redis_credentials_reader.secret_string).password
   passwords_wo_version = local.credentials_version
 }
 
