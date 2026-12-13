@@ -1,0 +1,50 @@
+{{- $services := list
+  .Values.frontend
+  .Values.cartService
+  .Values.productCatalogService
+  .Values.checkoutService
+  .Values.currencyService
+  .Values.paymentService
+  .Values.shippingService
+  .Values.recommendationService
+  .Values.emailService
+  .Values.adService
+}}
+{{- range $service := $services }}
+{{- if $service.create }}
+{{- $scaling := index $.Values.scaling $service.workloadTier }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ $service.name }}
+  namespace: {{ $.Release.Namespace }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ $service.name }}
+  minReplicas: {{ $scaling.minReplicas }}
+  maxReplicas: {{ $scaling.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ $.Values.scaling.targetCPUUtilizationPercentage }}
+{{- if ge (int $scaling.minReplicas) 2 }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $service.name }}
+  namespace: {{ $.Release.Namespace }}
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app: {{ $service.name }}
+{{- end }}
+{{- end }}
+{{- end }}

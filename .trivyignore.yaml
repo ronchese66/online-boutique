@@ -1,0 +1,32 @@
+vulnerabilities:
+  - id: CVE-2026-78661
+    statement: Accepted risk in upstream golang.org/x/net dependency.
+    expired_at: 2027-01-13
+
+  - id: CVE-2026-78669
+    statement: Accepted risk in upstream Go standard library and x/net dependency.
+    expired_at: 2027-01-13
+
+  - id: CVE-2026-111943
+    statement: Accepted risk in upstream Go standard library.
+    expired_at: 2027-01-13
+
+  - id: CVE-2026-78667
+    statement: Accepted risk in upstream Go standard library.
+    expired_at: 2027-01-13
+
+  - id: CVE-2026-97031
+    statement: Accepted risk in upstream Go standard library.
+    expired_at: 2027-01-13
+
+  - id: CVE-2026-136270
+    statement: Accepted risk in upstream cartservice base image.
+    expired_at: 2027-01-13
+
+  - id: CVE-2026-45447
+    statement: Accepted risk in upstream cartservice OpenSSL packages.
+    expired_at: 2027-01-13
+
+  - id: CVE-2026-84782
+    statement: Accepted risk in upstream cartservice OpenSSL packages.
+    expired_at: 2027-01-13

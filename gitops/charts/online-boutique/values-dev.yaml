@@ -1,0 +1,5 @@
+cartDatabase:
+  secretName: online-boutique/dev/redis
+
+ingress:
+  host: dev.ronchese.pp.ua

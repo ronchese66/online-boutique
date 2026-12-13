@@ -1,0 +1,15 @@
+cartDatabase:
+  secretName: online-boutique/prod/redis
+
+ingress:
+  host: ronchese.pp.ua
+
+scaling:
+  critical:
+    minReplicas: 2
+
+topologySpread:
+  enabled: true
+
+loadGenerator:
+  create: false
