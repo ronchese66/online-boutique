@@ -1,5 +1,10 @@
 cartDatabase:
   secretName: online-boutique/dev/redis
-
 ingress:
   host: dev.ronchese.pp.ua
+frontend:
+  imageTag: 9f9a7d9aa1782747255112b43afdd6f8e6d510f2
+cartService:
+  imageTag: 9f9a7d9aa1782747255112b43afdd6f8e6d510f2
+productCatalogService:
+  imageTag: 9f9a7d9aa1782747255112b43afdd6f8e6d510f2
