@@ -37,6 +37,16 @@ dependency "eks" {
   ]
 }
 
+generate "kubernetes_provider" {
+  path      = "kubernetes_override.tf"
+  if_exists = "overwrite_terragrunt"
+  contents  = file("${get_parent_terragrunt_dir()}/kubernetes_override.tf")
+}
+
+dependencies {
+  paths = ["../network-policies"]
+}
+
 inputs = {
   vpc_id                 = dependency.vpc.outputs.vpc_id
   private_subnet_ids     = dependency.vpc.outputs.private_subnet_ids

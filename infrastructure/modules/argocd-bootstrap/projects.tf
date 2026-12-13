@@ -122,8 +122,4 @@ resource "kubernetes_manifest" "argocd_default_project" {
   field_manager {
     force_conflicts = true
   }
-
-  lifecycle {
-    prevent_destroy = true
-  }
 }

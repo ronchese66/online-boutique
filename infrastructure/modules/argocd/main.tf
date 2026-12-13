@@ -28,6 +28,12 @@ resource "helm_release" "argocd_release" {
 
         networkPolicy = {
           create = true
+
+          metricsNamespaceSelector = {
+            matchLabels = {
+              "kubernetes.io/metadata.name" = "monitoring"
+            }
+          }
         }
 
         topologySpreadConstraints = var.replica_count > 1 ? [
@@ -43,7 +49,7 @@ resource "helm_release" "argocd_release" {
         cm = {
           "admin.enabled"           = "true"
           "users.anonymous.enabled" = "false"
-          "accounts.readonly"       = "login"
+          "accounts.readonly"        = "login"
         }
 
         rbac = {
@@ -68,6 +74,10 @@ resource "helm_release" "argocd_release" {
       controller = {
         replicas = 1
 
+        metrics = {
+          enabled = true
+        }
+
         resources = {
           requests = {
             cpu    = "200m"
@@ -82,6 +92,10 @@ resource "helm_release" "argocd_release" {
 
       repoServer = {
         replicas = var.replica_count
+
+        metrics = {
+          enabled = true
+        }
 
         resources = {
           requests = {
@@ -102,6 +116,10 @@ resource "helm_release" "argocd_release" {
 
       server = {
         replicas = var.replica_count
+
+        metrics = {
+          enabled = true
+        }
 
         service = {
           type = "ClusterIP"
@@ -126,6 +144,25 @@ resource "helm_release" "argocd_release" {
 
       redis = {
         enabled = true
+
+        metrics = {
+          enabled = true
+        }
+
+        exporter = {
+          enabled = true
+
+          resources = {
+            requests = {
+              cpu    = "10m"
+              memory = "32Mi"
+            }
+
+            limits = {
+              memory = "64Mi"
+            }
+          }
+        }
 
         resources = {
           requests = {
