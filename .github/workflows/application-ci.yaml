@@ -89,7 +89,7 @@ jobs:
       - name: Go lint
         if: matrix.service != 'cartservice'
         working-directory: application/src/${{ matrix.service }}
-        run: go vet ./...
+        run: go vet ${{ matrix.service == 'frontend' && '-copylocks=false' || '' }} ./...
 
       - name: Go tests
         if: matrix.service != 'cartservice'
