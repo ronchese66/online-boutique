@@ -1,0 +1,297 @@
+name: Application CI
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - application/src/**
+      - .github/workflows/application-ci.yaml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: application-dev
+  cancel-in-progress: false
+  queue: max
+
+env:
+  AWS_REGION: us-east-1
+  CHART_PATH: gitops/charts/online-boutique
+  VALUES_FILE: gitops/charts/online-boutique/values-dev.yaml
+
+jobs:
+  detect:
+    name: Detect changed services
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+
+    permissions:
+      contents: read
+      actions: read
+
+    outputs:
+      services: ${{ steps.baseline.outputs.noPreviousBuild == 'true' && '["frontend","cartservice","productcatalogservice"]' || steps.filter.outputs.changes }}
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Find last successful revision
+        id: baseline
+        uses: nrwl/nx-set-shas@e602fada7ad5987b0f7b1905e7a99ea1c661514c
+        with:
+          main-branch-name: main
+          set-environment-variables-for-job: false
+
+      - name: Detect changes
+        id: filter
+        if: steps.baseline.outputs.noPreviousBuild != 'true'
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d
+        with:
+          base: ${{ steps.baseline.outputs.base }}
+          ref: ${{ github.sha }}
+          filters: |
+            frontend:
+              - 'application/src/frontend/**'
+            cartservice:
+              - 'application/src/cartservice/**'
+            productcatalogservice:
+              - 'application/src/productcatalogservice/**'
+
+  checks:
+    name: Check ${{ matrix.service }}
+    needs: detect
+    if: needs.detect.outputs.services != '[]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+
+    strategy:
+      fail-fast: false
+      matrix:
+        service: ${{ fromJSON(needs.detect.outputs.services) }}
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Setup Go
+        if: matrix.service != 'cartservice'
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version: '1.27.1'
+          cache-dependency-path: application/src/${{ matrix.service }}/go.sum
+
+      - name: Go lint
+        if: matrix.service != 'cartservice'
+        working-directory: application/src/${{ matrix.service }}
+        run: go vet ./...
+
+      - name: Go tests
+        if: matrix.service != 'cartservice'
+        working-directory: application/src/${{ matrix.service }}
+        run: go test ./...
+
+      - name: Setup .NET
+        if: matrix.service == 'cartservice'
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          dotnet-version: '10.0.100'
+
+      - name: .NET tests
+        if: matrix.service == 'cartservice'
+        run: dotnet test application/src/cartservice/ --configuration Release
+
+  publish:
+    name: Build, scan and publish images
+    needs:
+      - detect
+      - checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+
+    permissions:
+      contents: read
+      id-token: write
+
+    env:
+      BUILD_FRONTEND: ${{ contains(fromJSON(needs.detect.outputs.services), 'frontend') }}
+      BUILD_CARTSERVICE: ${{ contains(fromJSON(needs.detect.outputs.services), 'cartservice') }}
+      BUILD_PRODUCTCATALOG: ${{ contains(fromJSON(needs.detect.outputs.services), 'productcatalogservice') }}
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Setup Helm
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e
+        with:
+          version: v4.3.3
+
+      - name: Validate dev chart
+        run: helm lint "$CHART_PATH" -f "$VALUES_FILE"
+
+      - name: Validate prod chart
+        run: helm lint "$CHART_PATH" -f "$CHART_PATH/values-prod.yaml"
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e
+        with:
+          role-to-assume: ${{ vars.AWS_APPLICATION_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-session-name: application-${{ github.run_id }}
+          role-duration-seconds: 3600
+
+      - name: Login to ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@4e2d8e39d7a39068ab482ed3757ebcfbe06f5e47
+        with:
+          mask-password: true
+
+      - name: Setup Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
+        with:
+          version: v0.39.1
+          driver-opts: image=moby/buildkit:v0.35.2
+
+      - name: Pull existing frontend image
+        id: pull-frontend
+        if: env.BUILD_FRONTEND == 'true'
+        continue-on-error: true
+        run: docker pull ${{ steps.ecr.outputs.registry }}/online-boutique/frontend:${{ github.sha }}
+
+      - name: Pull existing cartservice image
+        id: pull-cartservice
+        if: env.BUILD_CARTSERVICE == 'true'
+        continue-on-error: true
+        run: docker pull ${{ steps.ecr.outputs.registry }}/online-boutique/cartservice:${{ github.sha }}
+
+      - name: Pull existing productcatalogservice image
+        id: pull-productcatalog
+        if: env.BUILD_PRODUCTCATALOG == 'true'
+        continue-on-error: true
+        run: docker pull ${{ steps.ecr.outputs.registry }}/online-boutique/productcatalogservice:${{ github.sha }}
+
+      - name: Build frontend
+        if: steps.pull-frontend.outcome == 'failure'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc
+        with:
+          context: application/src/frontend
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: ${{ steps.ecr.outputs.registry }}/online-boutique/frontend:${{ github.sha }}
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,mode=max,scope=frontend
+
+      - name: Build cartservice
+        if: steps.pull-cartservice.outcome == 'failure'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc
+        with:
+          context: application/src/cartservice/src
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: ${{ steps.ecr.outputs.registry }}/online-boutique/cartservice:${{ github.sha }}
+          cache-from: type=gha,scope=cartservice
+          cache-to: type=gha,mode=max,scope=cartservice
+
+      - name: Build productcatalogservice
+        if: steps.pull-productcatalog.outcome == 'failure'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc
+        with:
+          context: application/src/productcatalogservice
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: ${{ steps.ecr.outputs.registry }}/online-boutique/productcatalogservice:${{ github.sha }}
+          cache-from: type=gha,scope=productcatalogservice
+          cache-to: type=gha,mode=max,scope=productcatalogservice
+
+      - name: Setup Trivy
+        uses: aquasecurity/setup-trivy@3fb12ec12f41e471780db15c232d5dd185dcb514
+        with:
+          version: v0.77.0
+
+      - name: Scan frontend
+        if: env.BUILD_FRONTEND == 'true'
+        run: trivy image --image-src docker --scanners vuln --severity HIGH,CRITICAL --exit-code 1 --no-progress --ignorefile .trivyignore.yaml ${{ steps.ecr.outputs.registry }}/online-boutique/frontend:${{ github.sha }}
+
+      - name: Scan cartservice
+        if: env.BUILD_CARTSERVICE == 'true'
+        run: trivy image --image-src docker --scanners vuln --severity HIGH,CRITICAL --exit-code 1 --no-progress --ignorefile .trivyignore.yaml ${{ steps.ecr.outputs.registry }}/online-boutique/cartservice:${{ github.sha }}
+
+      - name: Scan productcatalogservice
+        if: env.BUILD_PRODUCTCATALOG == 'true'
+        run: trivy image --image-src docker --scanners vuln --severity HIGH,CRITICAL --exit-code 1 --no-progress --ignorefile .trivyignore.yaml ${{ steps.ecr.outputs.registry }}/online-boutique/productcatalogservice:${{ github.sha }}
+
+      - name: Publish frontend
+        if: steps.pull-frontend.outcome == 'failure'
+        run: docker push ${{ steps.ecr.outputs.registry }}/online-boutique/frontend:${{ github.sha }}
+
+      - name: Publish cartservice
+        if: steps.pull-cartservice.outcome == 'failure'
+        run: docker push ${{ steps.ecr.outputs.registry }}/online-boutique/cartservice:${{ github.sha }}
+
+      - name: Publish productcatalogservice
+        if: steps.pull-productcatalog.outcome == 'failure'
+        run: docker push ${{ steps.ecr.outputs.registry }}/online-boutique/productcatalogservice:${{ github.sha }}
+
+  gitops:
+    name: Update dev GitOps
+    needs:
+      - detect
+      - publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: dev
+
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Verify source revision
+        run: git diff --quiet "${{ github.sha }}" HEAD -- application/src/
+
+      - name: Update frontend tag
+        if: contains(fromJSON(needs.detect.outputs.services), 'frontend')
+        uses: mikefarah/yq@c445872bc57a912fb752f753abb620fd249f8f09
+        with:
+          cmd: yq -i '.frontend.imageTag = "${{ github.sha }}"' '${{ env.VALUES_FILE }}'
+
+      - name: Update cartservice tag
+        if: contains(fromJSON(needs.detect.outputs.services), 'cartservice')
+        uses: mikefarah/yq@c445872bc57a912fb752f753abb620fd249f8f09
+        with:
+          cmd: yq -i '.cartService.imageTag = "${{ github.sha }}"' '${{ env.VALUES_FILE }}'
+
+      - name: Update productcatalogservice tag
+        if: contains(fromJSON(needs.detect.outputs.services), 'productcatalogservice')
+        uses: mikefarah/yq@c445872bc57a912fb752f753abb620fd249f8f09
+        with:
+          cmd: yq -i '.productCatalogService.imageTag = "${{ github.sha }}"' '${{ env.VALUES_FILE }}'
+
+      - name: Setup Helm
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e
+        with:
+          version: v4.3.3
+
+      - name: Validate updated values
+        run: helm lint "$CHART_PATH" -f "$VALUES_FILE"
+
+      - name: Commit GitOps changes
+        uses: stefanzweifel/git-auto-commit-action@ba8f12b1ba51822476f48735ae8e6308bd9f8be6
+        with:
+          branch: main
+          commit_message: "chore(gitops): deploy ${{ github.sha }} to dev"
+          file_pattern: ${{ env.VALUES_FILE }}
