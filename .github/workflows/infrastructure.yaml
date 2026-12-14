@@ -87,7 +87,7 @@ jobs:
         run: tflint --recursive --config="$PWD/.tflint.hcl"
 
       - name: Infrastructure security scan
-        run: trivy config --severity HIGH,CRITICAL --exit-code 1 infrastructure
+        run: trivy config --ignorefile infrastructure/.trivyignore.yaml --severity HIGH,CRITICAL --exit-code 1 infrastructure
 
       - name: Helm lint
         working-directory: gitops/charts/online-boutique

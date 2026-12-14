@@ -1,0 +1,5 @@
+misconfigurations:
+  - id: AWS-0104
+    paths:
+      - terraform-aws-modules/eks/aws/node_groups.tf
+    statement: EKS worker nodes require outbound connectivity through NAT Gateway.
