@@ -1,15 +1,17 @@
 cartDatabase:
   secretName: online-boutique/prod/redis
-
 ingress:
   host: ronchese.pp.ua
-
 scaling:
   critical:
     minReplicas: 2
-
 topologySpread:
   enabled: true
-
 loadGenerator:
   create: false
+frontend:
+  imageTag: eaa9beac3bc78290edba9268b72fe6a6ca3b8a2c
+cartService:
+  imageTag: 9f9a7d9aa1782747255112b43afdd6f8e6d510f2
+productCatalogService:
+  imageTag: 9f9a7d9aa1782747255112b43afdd6f8e6d510f2
