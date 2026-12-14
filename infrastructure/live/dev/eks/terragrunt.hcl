@@ -25,8 +25,8 @@ dependency "vpc" {
 }
 
 inputs = {
-  vpc_id              = dependency.vpc.outputs.vpc_id
-  private_subnet_ids  = dependency.vpc.outputs.private_subnet_ids
+  vpc_id             = dependency.vpc.outputs.vpc_id
+  private_subnet_ids = dependency.vpc.outputs.private_subnet_ids
 
   system_instance_type = "c7i-flex.large"
   system_node_count    = 1
