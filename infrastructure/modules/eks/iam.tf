@@ -34,7 +34,7 @@ resource "aws_iam_role" "addon_identity_roles" {
 
         Condition = {
           StringEquals = {
-            "aws:RequestTag/eks-cluster-name"            = "online-boutique-${var.environment}"
+            "aws:RequestTag/eks-cluster-name"           = "online-boutique-${var.environment}"
             "aws:RequestTag/kubernetes-namespace"       = "kube-system"
             "aws:RequestTag/kubernetes-service-account" = each.value.service_account
           }

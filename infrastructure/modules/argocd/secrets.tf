@@ -10,8 +10,8 @@ resource "aws_secretsmanager_secret" "argocd_credentials" {
 ephemeral "aws_secretsmanager_random_password" "argocd_passwords" {
   for_each = toset(["admin", "readonly"])
 
-  password_length           = 32
-  exclude_punctuation       = false
+  password_length            = 32
+  exclude_punctuation        = false
   require_each_included_type = true
 }
 

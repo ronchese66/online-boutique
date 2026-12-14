@@ -83,7 +83,7 @@ module "eks" {
       }
 
       iam_role_attach_cni_policy = false
-      iam_role_use_name_prefix = false
+      iam_role_use_name_prefix   = false
 
       iam_role_additional_policies = {
         SSM = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"

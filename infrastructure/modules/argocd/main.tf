@@ -49,7 +49,7 @@ resource "helm_release" "argocd_release" {
         cm = {
           "admin.enabled"           = "true"
           "users.anonymous.enabled" = "false"
-          "accounts.readonly"        = "login"
+          "accounts.readonly"       = "login"
         }
 
         rbac = {

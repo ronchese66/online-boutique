@@ -2,27 +2,27 @@ locals {
   state_bucket_arn = "arn:aws:s3:::online-boutique-${data.aws_caller_identity.github_account.account_id}-tfstate"
 
   state_permissions = {
-  dev-plan = {
-    read  = ["shared", "dev"]
-    write = []
-    lock  = ["dev"]
+    dev-plan = {
+      read  = ["shared", "dev"]
+      write = []
+      lock  = ["dev"]
+    }
+    prod-plan = {
+      read  = ["shared", "prod"]
+      write = []
+      lock  = ["prod"]
+    }
+    dev-apply = {
+      read  = ["shared", "dev"]
+      write = ["dev"]
+      lock  = ["dev"]
+    }
+    prod-apply = {
+      read  = ["shared", "prod"]
+      write = ["prod"]
+      lock  = ["prod"]
+    }
   }
-  prod-plan = {
-    read  = ["shared", "prod"]
-    write = []
-    lock  = ["prod"]
-  }
-  dev-apply = {
-    read  = ["shared", "dev"]
-    write = ["dev"]
-    lock  = ["dev"]
-  }
-  prod-apply = {
-    read  = ["shared", "prod"]
-    write = ["prod"]
-    lock  = ["prod"]
-  }
-}
 }
 
 resource "aws_iam_role_policy" "infrastructure_state_access" {
@@ -49,8 +49,8 @@ resource "aws_iam_role_policy" "infrastructure_state_access" {
           }
         },
         {
-          Effect   = "Allow"
-          Action   = "s3:GetObject"
+          Effect = "Allow"
+          Action = "s3:GetObject"
           Resource = [
             for environment in each.value.read :
             "${local.state_bucket_arn}/${environment}/*/terraform.tfstate"

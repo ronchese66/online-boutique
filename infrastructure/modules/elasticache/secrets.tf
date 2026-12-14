@@ -8,8 +8,8 @@ resource "aws_secretsmanager_secret" "redis_credentials" {
 }
 
 ephemeral "aws_secretsmanager_random_password" "redis_password" {
-  password_length           = 32
-  exclude_punctuation       = true
+  password_length            = 32
+  exclude_punctuation        = true
   require_each_included_type = true
 }
 

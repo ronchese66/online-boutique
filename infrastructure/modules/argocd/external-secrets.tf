@@ -51,9 +51,9 @@ resource "kubernetes_manifest" "argocd_external_secret" {
           mergePolicy   = "Replace"
 
           data = {
-            "admin.password"                 = "{{ .admin_password | bcrypt }}"
-            "admin.passwordMtime"            = "{{ now | date \"2006-01-02T15:04:05Z07:00\" }}"
-            "accounts.readonly.password"     = "{{ .readonly_password | bcrypt }}"
+            "admin.password"                  = "{{ .admin_password | bcrypt }}"
+            "admin.passwordMtime"             = "{{ now | date \"2006-01-02T15:04:05Z07:00\" }}"
+            "accounts.readonly.password"      = "{{ .readonly_password | bcrypt }}"
             "accounts.readonly.passwordMtime" = "{{ now | date \"2006-01-02T15:04:05Z07:00\" }}"
           }
         }
