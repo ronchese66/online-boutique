@@ -141,8 +141,6 @@ resource "aws_iam_role_policy" "infrastructure_ssm_connectivity" {
         Resource = "arn:aws:ec2:us-east-1:${local.infrastructure_account_id}:instance/*"
         Condition = {
           StringEquals = {
-            "ssm:resourceTag/Project"          = "online-boutique"
-            "ssm:resourceTag/Environment"      = split("-", each.key)[0]
             "ssm:resourceTag/eks:cluster-name" = "online-boutique-${split("-", each.key)[0]}"
           }
           StringLike = {

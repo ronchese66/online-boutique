@@ -75,6 +75,13 @@ runs:
           --out-dir "$RUNNER_TEMP/plans" \
           -- apply
 
+    - name: Plan diagnostics
+      if: failure()
+      shell: bash
+      run: |
+        grep -E 'Error:|ERROR|AccessDenied|Forbidden' \
+          "$RUNNER_TEMP/terragrunt-plan.log" || true
+
     - name: Remove temporary plans
       if: always()
       shell: bash

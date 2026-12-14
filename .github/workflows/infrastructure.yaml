@@ -167,6 +167,13 @@ jobs:
           role-to-assume: arn:aws:iam::${{ env.AWS_ACCOUNT_ID }}:role/online-boutique-infrastructure-${{ env.TARGET_ENV }}-plan
           unset-current-credentials: true
 
+      - name: Install SSM plugin
+        run: |
+           curl -fsSL https://s3.amazonaws.com/session-manager-downloads/plugin/latest/ubuntu_64bit/session-manager-plugin.deb \
+            -o "$RUNNER_TEMP/session-manager-plugin.deb"
+            sudo dpkg -i "$RUNNER_TEMP/session-manager-plugin.deb"
+            session-manager-plugin --version
+
       - name: Connect to private EKS
         run: |
           CLUSTER_NAME="online-boutique-${TARGET_ENV}"
@@ -218,6 +225,10 @@ jobs:
             --output /dev/null
 
           kubectl get nodes
+
+      - name: SSM diagnostics
+        if: failure()
+        run: cat "$RUNNER_TEMP/ssm-tunnel.log"
 
       - name: Pull request plan
         if: env.OPERATION == 'plan'
