@@ -1,0 +1,63 @@
+name: Application Promotion
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: application-prod
+  cancel-in-progress: false
+  queue: max
+
+env:
+  CHART_PATH: gitops/charts/online-boutique
+  DEV_VALUES: gitops/charts/online-boutique/values-dev.yaml
+  PROD_VALUES: gitops/charts/online-boutique/values-prod.yaml
+
+jobs:
+  promote:
+    name: Promote application to prod
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: prod
+
+    permissions:
+      contents: write
+      pull-requests: write
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Promote image tags
+        uses: mikefarah/yq@c445872bc57a912fb752f753abb620fd249f8f09
+        with:
+          cmd: >-
+            yq -i
+            '.frontend.imageTag = load("${{ env.DEV_VALUES }}").frontend.imageTag |
+            .cartService.imageTag = load("${{ env.DEV_VALUES }}").cartService.imageTag |
+            .productCatalogService.imageTag = load("${{ env.DEV_VALUES }}").productCatalogService.imageTag'
+            '${{ env.PROD_VALUES }}'
+
+      - name: Setup Helm
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e
+        with:
+          version: v4.3.3
+
+      - name: Validate production chart
+        run: helm lint "$CHART_PATH" -f "$PROD_VALUES"
+
+      - name: Create promotion PR
+        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1
+        with:
+          token: ${{ github.token }}
+          branch: promotion/prod
+          base: main
+          delete-branch: true
+          add-paths: ${{ env.PROD_VALUES }}
+          commit-message: "chore(gitops): promote application to prod"
+          title: "Promote application to production"
+          body: "Promote existing dev image versions to production."
