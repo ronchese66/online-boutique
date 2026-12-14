@@ -83,7 +83,8 @@ jobs:
         working-directory: infrastructure
 
       - name: TFLint
-        run: tflint --recursive --chdir=infrastructure
+        working-directory: infrastructure
+        run: tflint --recursive --config="$PWD/.tflint.hcl"
 
       - name: Infrastructure security scan
         run: trivy config --severity HIGH,CRITICAL --exit-code 1 infrastructure

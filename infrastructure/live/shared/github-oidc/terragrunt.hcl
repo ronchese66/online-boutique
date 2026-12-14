@@ -11,7 +11,6 @@ dependencies {
 }
 
 inputs = {
-  github_repository = "ronchese66/online-boutique"
 
   build_services = [
     "frontend",
