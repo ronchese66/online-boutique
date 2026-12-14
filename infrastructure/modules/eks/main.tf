@@ -20,7 +20,7 @@ module "eks" {
 
   access_entries = {
     administrator = {
-      principal_arn = var.admin_principal_arn
+      principal_arn = data.aws_iam_user.eks_administrator.arn
 
       policy_associations = {
         cluster_admin = {

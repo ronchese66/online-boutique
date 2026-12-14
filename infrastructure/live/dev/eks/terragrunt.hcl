@@ -27,7 +27,6 @@ dependency "vpc" {
 inputs = {
   vpc_id              = dependency.vpc.outputs.vpc_id
   private_subnet_ids  = dependency.vpc.outputs.private_subnet_ids
-  admin_principal_arn = get_env("EKS_ADMIN_PRINCIPAL_ARN")
 
   system_instance_type = "c7i-flex.large"
   system_node_count    = 1
