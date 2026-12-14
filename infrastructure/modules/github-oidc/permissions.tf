@@ -144,7 +144,9 @@ resource "aws_iam_role_policy" "infrastructure_ssm_connectivity" {
             "ssm:resourceTag/Project"                = "online-boutique"
             "ssm:resourceTag/Environment"            = split("-", each.key)[0]
             "ssm:resourceTag/eks:cluster-name"       = "online-boutique-${split("-", each.key)[0]}"
-            "ssm:resourceTag/eks:nodegroup-name"     = "online-boutique-${split("-", each.key)[0]}-system"
+          }
+          StringLike = {
+            "ssm:resourceTag/eks:nodegroup-name" = "online-boutique-${split("-", each.key)[0]}-system-*"
           }
         }
       },

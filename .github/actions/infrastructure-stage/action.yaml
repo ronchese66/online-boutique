@@ -1,0 +1,81 @@
+name: Infrastructure Stage
+description: Plan and apply Terragrunt units
+
+inputs:
+  environment:
+    description: Target environment
+    required: true
+  operation:
+    description: Plan, apply or destroy
+    required: true
+  directory:
+    description: Terragrunt working directory
+    required: true
+  filters:
+    description: Terragrunt unit filters
+    required: true
+
+runs:
+  using: composite
+
+  steps:
+    - name: Configure plan credentials
+      uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e
+      with:
+        aws-region: us-east-1
+        role-to-assume: arn:aws:iam::${{ env.AWS_ACCOUNT_ID }}:role/online-boutique-infrastructure-${{ inputs.environment }}-plan
+        unset-current-credentials: true
+
+    - name: Configure filters
+      shell: bash
+      env:
+        FILTERS: ${{ inputs.filters }}
+      run: printf '%s\n' "$FILTERS" > "$RUNNER_TEMP/terragrunt-filters.txt"
+
+    - name: Validate
+      shell: bash
+      working-directory: ${{ inputs.directory }}
+      run: terragrunt run --all --filters-file "$RUNNER_TEMP/terragrunt-filters.txt" -- validate
+
+    - name: Plan
+      shell: bash
+      working-directory: ${{ inputs.directory }}
+      env:
+        DESTROY_FLAG: ${{ inputs.operation == 'destroy' && '-destroy' || '' }}
+      run: |
+        terragrunt run --all \
+          --filters-file "$RUNNER_TEMP/terragrunt-filters.txt" \
+          --out-dir "$RUNNER_TEMP/plans" \
+          -- plan -no-color $DESTROY_FLAG \
+          > "$RUNNER_TEMP/terragrunt-plan.log" 2>&1
+
+    - name: Plan summary
+      if: always()
+      shell: bash
+      run: |
+        grep -Eo 'Plan: [0-9]+ to add, [0-9]+ to change, [0-9]+ to destroy|No changes\. Your infrastructure matches the configuration\.' \
+          "$RUNNER_TEMP/terragrunt-plan.log" \
+          | tee "$RUNNER_TEMP/plan-summary.txt"
+
+    - name: Configure apply credentials
+      if: inputs.operation != 'plan'
+      uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e
+      with:
+        aws-region: us-east-1
+        role-to-assume: arn:aws:iam::${{ env.AWS_ACCOUNT_ID }}:role/online-boutique-infrastructure-${{ inputs.environment }}-apply
+        unset-current-credentials: true
+
+    - name: Apply saved plans
+      if: inputs.operation != 'plan'
+      shell: bash
+      working-directory: ${{ inputs.directory }}
+      run: |
+        terragrunt run --all \
+          --filters-file "$RUNNER_TEMP/terragrunt-filters.txt" \
+          --out-dir "$RUNNER_TEMP/plans" \
+          -- apply
+
+    - name: Remove temporary plans
+      if: always()
+      shell: bash
+      run: rm -rf "$RUNNER_TEMP/plans" "$RUNNER_TEMP/terragrunt-plan.log"

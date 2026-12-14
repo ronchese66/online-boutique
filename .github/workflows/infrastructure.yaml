@@ -1,0 +1,317 @@
+name: Infrastructure
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - infrastructure/**
+      - .github/actions/infrastructure-stage/**
+      - .github/workflows/infrastructure.yaml
+
+  push:
+    branches: [main]
+    paths:
+      - infrastructure/**
+      - .github/actions/infrastructure-stage/**
+      - .github/workflows/infrastructure.yaml
+
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Target environment
+        type: choice
+        options:
+          - dev
+          - prod
+        required: true
+
+      operation:
+        description: Infrastructure operation
+        type: choice
+        options:
+          - apply
+          - destroy
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: infrastructure-${{ inputs.environment || 'dev' }}
+  cancel-in-progress: false
+  queue: max
+
+env:
+  AWS_ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID }}
+  AWS_REGION: us-east-1
+  TF_IN_AUTOMATION: "1"
+  TF_INPUT: "false"
+  TG_NON_INTERACTIVE: "true"
+  TG_DISABLE_BUCKET_UPDATE: "true"
+  TG_TF_PATH: terraform
+
+jobs:
+  checks:
+    name: Infrastructure checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - uses: jdx/mise-action@c1ecc8f748cd28cdeabf76dab3cccde4ce692fe4
+        with:
+          version: 2026.7.7
+          tool_versions: |
+            terraform 1.17.2
+            terragrunt 1.2.3
+            tflint 0.66.0
+            helm 4.3.3
+            kubeconform 0.8.0
+
+      - uses: aquasecurity/setup-trivy@3fb12ec12f41e471780db15c232d5dd185dcb514
+        with:
+          version: v0.77.0
+
+      - name: Terraform formatting
+        run: terraform fmt -check -recursive infrastructure
+
+      - name: Terragrunt formatting
+        run: terragrunt hcl fmt --check
+        working-directory: infrastructure
+
+      - name: TFLint
+        run: tflint --recursive --chdir=infrastructure
+
+      - name: Infrastructure security scan
+        run: trivy config --severity HIGH,CRITICAL --exit-code 1 infrastructure
+
+      - name: Helm lint
+        working-directory: gitops/charts/online-boutique
+        run: |
+          helm lint . -f values-dev.yaml
+          helm lint . -f values-prod.yaml
+
+      - name: Kubernetes schema validation
+        working-directory: gitops/charts/online-boutique
+        run: |
+          helm template online-boutique . -f values-dev.yaml |
+            kubeconform -strict -summary -ignore-missing-schemas
+
+          helm template online-boutique . -f values-prod.yaml |
+            kubeconform -strict -summary -ignore-missing-schemas
+
+  infrastructure:
+    name: Infrastructure lifecycle
+    needs: checks
+    if: >-
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.head.repo.full_name == github.repository) ||
+      (github.event_name != 'pull_request' &&
+       github.ref == 'refs/heads/main')
+
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+
+    environment: ${{ github.event_name == 'pull_request' && 'dev-plan' || inputs.environment || 'dev' }}
+
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+
+    env:
+      TARGET_ENV: ${{ inputs.environment || 'dev' }}
+      OPERATION: ${{ github.event_name == 'pull_request' && 'plan' || inputs.operation || 'apply' }}
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: jdx/mise-action@c1ecc8f748cd28cdeabf76dab3cccde4ce692fe4
+        with:
+          version: 2026.7.7
+          tool_versions: |
+            terraform 1.17.2
+            terragrunt 1.2.3
+            helm 4.3.3
+            kubectl 1.36.0
+
+      - name: Apply VPC
+        if: env.OPERATION == 'apply'
+        uses: ./.github/actions/infrastructure-stage
+        with:
+          environment: ${{ env.TARGET_ENV }}
+          operation: apply
+          directory: infrastructure/live/${{ env.TARGET_ENV }}
+          filters: ./vpc
+
+      - name: Apply EKS
+        if: env.OPERATION == 'apply'
+        uses: ./.github/actions/infrastructure-stage
+        with:
+          environment: ${{ env.TARGET_ENV }}
+          operation: apply
+          directory: infrastructure/live/${{ env.TARGET_ENV }}
+          filters: ./eks
+
+      - name: Configure connectivity credentials
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e
+        with:
+          aws-region: us-east-1
+          role-to-assume: arn:aws:iam::${{ env.AWS_ACCOUNT_ID }}:role/online-boutique-infrastructure-${{ env.TARGET_ENV }}-plan
+          unset-current-credentials: true
+
+      - name: Connect to private EKS
+        run: |
+          CLUSTER_NAME="online-boutique-${TARGET_ENV}"
+
+          CLUSTER_ARN=$(aws eks describe-cluster \
+            --name "$CLUSTER_NAME" \
+            --query 'cluster.arn' \
+            --output text)
+
+          EKS_HOST=$(aws eks describe-cluster \
+            --name "$CLUSTER_NAME" \
+            --query 'cluster.endpoint' \
+            --output text | sed 's|https://||')
+
+          INSTANCE_ID=$(aws ec2 describe-instances \
+            --filters \
+              "Name=tag:eks:cluster-name,Values=$CLUSTER_NAME" \
+              "Name=tag:eks:nodegroup-name,Values=$CLUSTER_NAME-system*" \
+              "Name=instance-state-name,Values=running" \
+            --query 'Reservations[].Instances[].InstanceId | [0]' \
+            --output text)
+
+          aws ec2 wait instance-status-ok --instance-ids "$INSTANCE_ID"
+
+          aws eks update-kubeconfig \
+            --name "$CLUSTER_NAME" \
+            --alias "$CLUSTER_NAME"
+
+          kubectl config set-cluster "$CLUSTER_ARN" \
+            --server=https://127.0.0.1:8443 \
+            --tls-server-name="$EKS_HOST"
+
+          nohup aws ssm start-session \
+            --target "$INSTANCE_ID" \
+            --document-name AWS-StartPortForwardingSessionToRemoteHost \
+            --parameters "host=$EKS_HOST,portNumber=443,localPortNumber=8443" \
+            > "$RUNNER_TEMP/ssm-tunnel.log" 2>&1 &
+
+          kubectl config view --raw --minify \
+            -o jsonpath='{.clusters[0].cluster.certificate-authority-data}' |
+            base64 -d > "$RUNNER_TEMP/eks-ca.crt"
+
+          curl --silent --show-error \
+            --retry 20 --retry-all-errors --retry-delay 3 \
+            --connect-timeout 3 --max-time 5 \
+            --cacert "$RUNNER_TEMP/eks-ca.crt" \
+            --connect-to "$EKS_HOST:443:127.0.0.1:8443" \
+            "https://$EKS_HOST/readyz" \
+            --output /dev/null
+
+          kubectl get nodes
+
+      - name: Pull request plan
+        if: env.OPERATION == 'plan'
+        uses: ./.github/actions/infrastructure-stage
+        with:
+          environment: dev
+          operation: plan
+          directory: .
+          filters: '[${{ github.event.pull_request.base.sha }}...HEAD] | ./infrastructure/live/dev/**'
+
+      - name: Publish plan comment
+        if: env.OPERATION == 'plan'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: gh pr comment "$PR_NUMBER" --body-file "$RUNNER_TEMP/plan-summary.txt"
+
+      - name: Apply Kubernetes foundations
+        if: env.OPERATION == 'apply'
+        uses: ./.github/actions/infrastructure-stage
+        with:
+          environment: ${{ env.TARGET_ENV }}
+          operation: apply
+          directory: infrastructure/live/${{ env.TARGET_ENV }}
+          filters: &foundations |
+            ./aws-load-balancer-controller
+            ./external-dns
+            ./external-secrets
+            ./karpenter
+            ./metrics-server
+            ./network-policies
+            ./storage-class
+
+      - name: Apply platform services
+        if: env.OPERATION == 'apply'
+        uses: ./.github/actions/infrastructure-stage
+        with:
+          environment: ${{ env.TARGET_ENV }}
+          operation: apply
+          directory: infrastructure/live/${{ env.TARGET_ENV }}
+          filters: &platform |
+            ./argocd
+            ./elasticache
+            ./karpenter-nodepool
+
+      - name: Apply GitOps bootstrap
+        if: env.OPERATION == 'apply'
+        uses: ./.github/actions/infrastructure-stage
+        with:
+          environment: ${{ env.TARGET_ENV }}
+          operation: apply
+          directory: infrastructure/live/${{ env.TARGET_ENV }}
+          filters: ./argocd-bootstrap
+
+      - name: Destroy GitOps bootstrap
+        if: env.OPERATION == 'destroy'
+        uses: ./.github/actions/infrastructure-stage
+        with:
+          environment: ${{ env.TARGET_ENV }}
+          operation: destroy
+          directory: infrastructure/live/${{ env.TARGET_ENV }}
+          filters: ./argocd-bootstrap
+
+      - name: Destroy platform services
+        if: env.OPERATION == 'destroy'
+        uses: ./.github/actions/infrastructure-stage
+        with:
+          environment: ${{ env.TARGET_ENV }}
+          operation: destroy
+          directory: infrastructure/live/${{ env.TARGET_ENV }}
+          filters: *platform
+
+      - name: Destroy Kubernetes foundations
+        if: env.OPERATION == 'destroy'
+        uses: ./.github/actions/infrastructure-stage
+        with:
+          environment: ${{ env.TARGET_ENV }}
+          operation: destroy
+          directory: infrastructure/live/${{ env.TARGET_ENV }}
+          filters: *foundations
+
+      - name: Destroy EKS
+        if: env.OPERATION == 'destroy'
+        uses: ./.github/actions/infrastructure-stage
+        with:
+          environment: ${{ env.TARGET_ENV }}
+          operation: destroy
+          directory: infrastructure/live/${{ env.TARGET_ENV }}
+          filters: ./eks
+
+      - name: Destroy VPC
+        if: env.OPERATION == 'destroy'
+        uses: ./.github/actions/infrastructure-stage
+        with:
+          environment: ${{ env.TARGET_ENV }}
+          operation: destroy
+          directory: infrastructure/live/${{ env.TARGET_ENV }}
+          filters: ./vpc

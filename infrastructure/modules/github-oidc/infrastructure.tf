@@ -2,7 +2,7 @@ locals {
   github_oidc_subject = "repo:ronchese66@149719053/online-boutique@1493040741"
 
   infrastructure_roles = {
-     dev-plan   = ["environment:dev"]
+    dev-plan = ["environment:dev", "environment:dev-plan"]
     prod-plan  = ["environment:prod"]
     dev-apply  = ["environment:dev"]
     prod-apply = ["environment:prod"]
