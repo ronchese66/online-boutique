@@ -191,14 +191,28 @@ locals {
         Resource = "*"
       },
       {
-        Sid      = "AllowInstanceProfileRead"
-        Effect   = "Allow"
-        Action   = "iam:GetInstanceProfile"
-        Resource = aws_iam_instance_profile.karpenter_node_profile.arn
+        Sid    = "AllowInstanceProfileRead"
+        Effect = "Allow"
+        Action = "iam:GetInstanceProfile"
+        Resource = [
+          aws_iam_instance_profile.karpenter_node_profile.arn,
+          "arn:aws:iam::${data.aws_caller_identity.karpenter_account.account_id}:instance-profile/${var.cluster_name}_*"
+        ]
       }
     ]
 
     iam-integration = [
+      {
+        Sid    = "AllowLegacyInstanceProfileCleanup"
+        Effect = "Allow"
+
+        Action = [
+          "iam:RemoveRoleFromInstanceProfile",
+          "iam:DeleteInstanceProfile"
+        ]
+
+        Resource = "arn:aws:iam::${data.aws_caller_identity.karpenter_account.account_id}:instance-profile/${var.cluster_name}_*"
+      },
       {
         Sid      = "AllowNodeRolePassing"
         Effect   = "Allow"

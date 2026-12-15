@@ -53,6 +53,7 @@ env:
 jobs:
   checks:
     name: Infrastructure checks
+    if: inputs.operation != 'destroy'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
 
@@ -108,10 +109,15 @@ jobs:
     name: Infrastructure lifecycle
     needs: checks
     if: >-
-      (github.event_name == 'pull_request' &&
-       github.event.pull_request.head.repo.full_name == github.repository) ||
-      (github.event_name != 'pull_request' &&
-       github.ref == 'refs/heads/main')
+      !cancelled() &&
+      (needs.checks.result == 'success' ||
+       (github.event_name == 'workflow_dispatch' &&
+        inputs.operation == 'destroy' &&
+        needs.checks.result == 'skipped')) &&
+      ((github.event_name == 'pull_request' &&
+        github.event.pull_request.head.repo.full_name == github.repository) ||
+       (github.event_name != 'pull_request' &&
+        github.ref == 'refs/heads/main'))
 
     runs-on: ubuntu-24.04
     timeout-minutes: 180
