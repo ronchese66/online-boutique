@@ -166,3 +166,26 @@ resource "aws_iam_role_policy" "infrastructure_ssm_connectivity" {
     ]
   })
 }
+
+resource "aws_iam_role_policy" "infrastructure_password_generation" {
+  for_each = local.infrastructure_roles
+
+  name = "password-generation"
+  role = aws_iam_role.infrastructure_pipeline_identities[each.key].name
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect   = "Allow"
+        Action   = "secretsmanager:GetRandomPassword"
+        Resource = "*"
+        Condition = {
+          StringEquals = {
+            "aws:RequestedRegion" = "us-east-1"
+          }
+        }
+      }
+    ]
+  })
+}
