@@ -232,10 +232,6 @@ jobs:
 
           kubectl get nodes
 
-      - name: SSM diagnostics
-        if: failure()
-        run: cat "$RUNNER_TEMP/ssm-tunnel.log"
-
       - name: Pull request plan
         if: env.OPERATION == 'plan'
         uses: ./.github/actions/infrastructure-stage

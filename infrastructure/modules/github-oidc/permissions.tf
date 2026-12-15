@@ -103,6 +103,19 @@ resource "aws_iam_role_policy" "infrastructure_apply_permissions" {
           "arn:aws:iam::${local.infrastructure_account_id}:policy/online-boutique-${each.key}-*",
           "arn:aws:iam::${local.infrastructure_account_id}:instance-profile/online-boutique-${each.key}-*"
         ]
+      },
+      {
+        Effect = "Allow"
+        Action = [
+          "kms:CreateAlias",
+          "kms:DeleteAlias",
+          "kms:UpdateAlias"
+        ]
+
+        Resource = [
+          "arn:aws:kms:us-east-1:${local.infrastructure_account_id}:alias/eks/online-boutique-${each.key}",
+          "arn:aws:kms:us-east-1:${local.infrastructure_account_id}:alias/online-boutique-${each.key}-eks"
+        ]
       }
     ]
   })
